@@ -292,8 +292,9 @@ export function formatStagePlanEquipmentDescription(params: {
 }
 
 /**
- * Opis dla klienta (PDF / Excel): bez `[plan sceny]` i `#id`.
+ * Opis dla klienta (PDF / Excel / UI zlecenia): bez `[plan sceny]` i `#id`.
  * Np. `Scena 1 · 3×3 m, nogi 40 cm` albo `3×3 m, nogi 40 cm`.
+ * Sufiks powierzchni (` · 18 m²`) zostaje, jeśli był w opisie.
  */
 export function clientFacingStagePlanEquipmentDescription(
   description: string | null | undefined
@@ -308,6 +309,32 @@ export function clientFacingStagePlanEquipmentDescription(
     .replace(new RegExp(`^${STAGE_PLAN_SCENE_ID_PREFIX}[A-Za-z0-9_-]+\\s*`), '')
     .trim()
   return rest
+}
+
+/** Prefiks sync w opisie (`[plan sceny] #id `) albo null gdy to nie linia planu. */
+export function stagePlanEquipmentDescriptionSyncPrefix(
+  description: string | null | undefined
+): string | null {
+  if (!description || !description.includes(STAGE_PLAN_LINE_MARKER)) return null
+  const sceneId = parseStagePlanSceneIdFromDescription(description)
+  if (sceneId) {
+    return `${STAGE_PLAN_LINE_MARKER} ${STAGE_PLAN_SCENE_ID_PREFIX}${sceneId} `
+  }
+  return `${STAGE_PLAN_LINE_MARKER} `
+}
+
+/**
+ * Po edycji widocznej części opisu w UI — składa z powrotem marker + #id.
+ * Dla zwykłych linii zwraca `humanPart` bez zmian.
+ */
+export function replaceStagePlanEquipmentDescriptionHumanPart(
+  currentDescription: string | null | undefined,
+  humanPart: string
+): string {
+  const human = humanPart ?? ''
+  const prefix = stagePlanEquipmentDescriptionSyncPrefix(currentDescription)
+  if (prefix == null) return human
+  return `${prefix}${human}`
 }
 
 /** Wyciąga sceneId z opisu pozycji; null = stara linia bez identyfikatora. */

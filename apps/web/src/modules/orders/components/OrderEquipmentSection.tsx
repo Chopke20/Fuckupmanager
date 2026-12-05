@@ -9,6 +9,11 @@ import {
   orderLineNameInputClass,
   orderLineNamePlaceholder,
 } from '../utils/orderLineItemFieldStyles'
+import {
+  orderLineDescriptionDisplayMaxLength,
+  orderLineDescriptionDisplayValue,
+  orderLineDescriptionFromDisplayEdit,
+} from '../utils/orderLineStagePlanDescription'
 import LockedFieldHint from './LockedFieldHint'
 const EQUIPMENT_COL_COUNT = 12
 
@@ -449,12 +454,16 @@ export default function OrderEquipmentSection({
                         />
                         <input
                           type="text"
-                          maxLength={ORDER_LINE_DESCRIPTION_MAX_LENGTH}
+                          maxLength={orderLineDescriptionDisplayMaxLength(item.description)}
                           className={orderLineDescriptionInputClass}
-                          value={item.description || ''}
+                          value={orderLineDescriptionDisplayValue(item.description)}
                           disabled={isLocked}
                           onChange={(e) =>
-                            updateItem(index, { description: clampOrderLineDescription(e.target.value) })
+                            updateItem(index, {
+                              description: clampOrderLineDescription(
+                                orderLineDescriptionFromDisplayEdit(item.description, e.target.value)
+                              ),
+                            })
                           }
                           placeholder={`Opis w ofercie (max ${ORDER_LINE_DESCRIPTION_MAX_LENGTH} znaków)`}
                         />

@@ -9,6 +9,7 @@ import {
   parseStagePlanSceneIdFromDescription,
   parseStagePlanSetJson,
   removeStagePlanScene,
+  replaceStagePlanEquipmentDescriptionHumanPart,
   serializeStagePlanSet,
   upsertStagePlanScene,
 } from './stagePlatformPlanSet'
@@ -92,6 +93,37 @@ describe('stagePlatformPlanSet', () => {
         `${STAGE_PLAN_LINE_MARKER} #old Scena 1 · 3×3 m, nogi 40 cm`
       )
     ).toBe('Scena 1 · 3×3 m, nogi 40 cm')
+    expect(
+      clientFacingStagePlanEquipmentDescription(
+        `${STAGE_PLAN_LINE_MARKER} #scmxarrp951b3gk Scena 1 · 6×3 m, nogi 40 cm · 18 m²`
+      )
+    ).toBe('Scena 1 · 6×3 m, nogi 40 cm · 18 m²')
+  })
+
+  it('replace human part zachowuje marker i #id', () => {
+    const stored = formatStagePlanEquipmentDescription({
+      sceneId: 'scmxarrp951b3gk',
+      sceneName: 'Scena 1',
+      widthM: 6,
+      depthM: 3,
+      legHeightCm: 40,
+      exactSuffix: ' · 18 m²',
+    })
+    expect(clientFacingStagePlanEquipmentDescription(stored)).toBe(
+      'Scena 1 · 6×3 m, nogi 40 cm · 18 m²'
+    )
+    const edited = replaceStagePlanEquipmentDescriptionHumanPart(
+      stored,
+      'Scena A · 6×3 m, nogi 40 cm · 18 m²'
+    )
+    expect(edited).toContain('#scmxarrp951b3gk')
+    expect(edited.startsWith(STAGE_PLAN_LINE_MARKER)).toBe(true)
+    expect(clientFacingStagePlanEquipmentDescription(edited)).toBe(
+      'Scena A · 6×3 m, nogi 40 cm · 18 m²'
+    )
+    expect(
+      replaceStagePlanEquipmentDescriptionHumanPart('zwykły opis', 'nowy')
+    ).toBe('nowy')
   })
 
   it('pierwsza scena jest primary (dla legacy linii)', () => {
