@@ -229,7 +229,9 @@ export {
   parseStagePlanSetJson,
   removeStagePlanScene,
   renameStagePlanScene,
+  replaceStagePlanEquipmentDescriptionHumanPart,
   serializeStagePlanSet,
+  stagePlanEquipmentDescriptionSyncPrefix,
   stagePlanSceneSummary,
   upsertStagePlanScene,
 } from './utils/stagePlatformPlanSet'
