@@ -10,7 +10,9 @@ export default function StagePlatformsOrderModal({
   sceneId,
   orderLabel,
   initialPlan,
+  orderLinesLinked = false,
   onClose,
+  onSavePlan,
   onApply,
 }: {
   open: boolean
@@ -19,7 +21,10 @@ export default function StagePlatformsOrderModal({
   sceneId?: string | null
   orderLabel?: string
   initialPlan?: StagePlan | null
+  /** Scena ma już linie w wykazie — CTA apply = „Aktualizuj…”. */
+  orderLinesLinked?: boolean
   onClose: () => void
+  onSavePlan: (plan: StagePlan) => void | Promise<void>
   onApply: (plan: StagePlan) => void | Promise<void>
 }) {
   const [dirty, setDirty] = useState(false)
@@ -78,7 +83,9 @@ export default function StagePlatformsOrderModal({
           <StagePlatformVisualizer
             key={`${orderId ?? 'new-order'}-${offerBlockId ?? 'order'}-${sceneId ?? 'scene'}`}
             initialPlan={initialPlan}
+            orderLinesLinked={orderLinesLinked}
             onDirtyChange={setDirty}
+            onSavePlan={(plan) => Promise.resolve(onSavePlan(plan))}
             onApply={(plan) => {
               void Promise.resolve(onApply(plan)).then(() => {
                 setDirty(false)
@@ -92,7 +99,7 @@ export default function StagePlatformsOrderModal({
       <ConfirmationModal
         isOpen={confirmClose}
         title="Niezapisane zmiany"
-        message="Zamknąć okno bez dodania planu do zlecenia? Zmiany w rzucie zostaną utracone, jeśli nie zapiszesz zlecenia."
+        message="Zamknąć okno bez zapisu planu? Użyj „Zapisz plan”, żeby zachować układ bez zmiany oferty, albo „Dodaj/Aktualizuj w zleceniu”, żeby też zaktualizować pozycje."
         confirmLabel="Zamknij bez zapisu"
         cancelLabel="Wróć"
         onClose={() => setConfirmClose(false)}
