@@ -49,6 +49,7 @@ import {
   duplicateStagePlanSceneEquipmentItems,
   removeStagePlanSceneEquipmentItems,
   renameStagePlanSceneEquipmentItems,
+  stagePlanLineMatchesScene,
 } from '../../toolbox/utils/applyStagePlanToOrder'
 import {
   applyLedScreenToEquipmentItems,
@@ -570,6 +571,17 @@ export default function OrderFormPage() {
     return findStagePlanScene(set, stageModal.sceneId)?.plan ?? null
   }, [stageModal, readStagePlanSetJson])
 
+  const stageModalLinkedToOrder = useMemo(() => {
+    if (!stageModal) return false
+    const offerBlockId = stageModal.offerBlockId ?? null
+    const sceneId = stageModal.sceneId
+    const currentSet = readStagePlanSetJson(offerBlockId)
+    const primarySceneId = currentSet.scenes[0]?.id ?? sceneId
+    return (equipmentItems as Partial<OrderEquipmentItem>[]).some((item) =>
+      stagePlanLineMatchesScene(item, { offerBlockId, sceneId, primarySceneId })
+    )
+  }, [stageModal, readStagePlanSetJson, equipmentItems])
+
   const ledModalInitialProject = useMemo(() => {
     if (!ledModal) return null
     const set = readLedScreenSetJson(ledModal.offerBlockId)
@@ -587,52 +599,13 @@ export default function OrderFormPage() {
     return name
   }, [formData?.name, order, isEditing])
 
-  const handleApplyStagePlan = useCallback(
+  const persistStagePlanOnly = useCallback(
     async (plan: StagePlan) => {
       if (!stageModal) return
       const offerBlockId = stageModal.offerBlockId ?? null
       const sceneId = stageModal.sceneId
       const sceneName = stageModal.sceneName
-      let roleMaps: Awaited<ReturnType<typeof listStagePlanRoleMaps>> = []
-      try {
-        roleMaps = await listStagePlanRoleMaps()
-      } catch {
-        setPlanActionError(
-          'Nie udało się wczytać mapowania ról kreatora. Otwórz zębatkę w edytorze i zapisz przepis.'
-        )
-        return
-      }
       const currentSet = readStagePlanSetJson(offerBlockId)
-      const primarySceneId = currentSet.scenes[0]?.id ?? sceneId
-      const result = applyStagePlanToEquipmentItems({
-        existing: equipmentItems as Partial<OrderEquipmentItem>[],
-        plan,
-        catalog: equipmentCatalog,
-        roleMaps,
-        days: Math.max(1, orderDays),
-        offerBlockId,
-        sceneId,
-        sceneName,
-        primarySceneId,
-      })
-      if (result.blockingIssues.length > 0) {
-        setPlanActionError(
-          `Nie można dodać do zlecenia — popraw mapowanie (zębatka przy rozpisce):\n` +
-            result.blockingIssues
-              .slice(0, 8)
-              .map((issue) => {
-                if (issue.kind === 'unmapped') return `• brak mapowania: ${issue.line.catalogKey}`
-                if (issue.kind === 'duplicate_equipment')
-                  return `• ten sam sprzęt dla: ${issue.catalogKeys.join(', ')}`
-                return `• mapowanie bez sprzętu: ${issue.line.catalogKey}`
-              })
-              .join('\n')
-        )
-        return
-      }
-      setPlanActionError(null)
-      handleEquipmentChange(result.items)
-
       const nextSet = upsertStagePlanScene(currentSet, { sceneId, name: sceneName, plan })
       writeStagePlanSetJson(offerBlockId, serializeStagePlanSet(nextSet))
 
@@ -654,21 +627,77 @@ export default function OrderFormPage() {
         }
       }
     },
+    [stageModal, readStagePlanSetJson, writeStagePlanSetJson, isEditing, id, getValues, order?.name]
+  )
+
+  const handleSaveStagePlan = useCallback(
+    async (plan: StagePlan) => {
+      if (!stageModal) return
+      setPlanActionError(null)
+      await persistStagePlanOnly(plan)
+    },
+    [stageModal, persistStagePlanOnly]
+  )
+
+  const handleApplyStagePlan = useCallback(
+    async (plan: StagePlan) => {
+      if (!stageModal) return
+      const offerBlockId = stageModal.offerBlockId ?? null
+      const sceneId = stageModal.sceneId
+      const sceneName = stageModal.sceneName
+      let roleMaps: Awaited<ReturnType<typeof listStagePlanRoleMaps>> = []
+      try {
+        roleMaps = await listStagePlanRoleMaps()
+      } catch {
+        setPlanActionError(
+          'Nie udało się wczytać mapowania ról kreatora. Otwórz zębatkę w edytorze i zapisz przepis.'
+        )
+        return
+      }
+      const currentSet = readStagePlanSetJson(offerBlockId)
+      const primarySceneId = currentSet.scenes[0]?.id ?? sceneId
+      const linked = (equipmentItems as Partial<OrderEquipmentItem>[]).some((item) =>
+        stagePlanLineMatchesScene(item, { offerBlockId, sceneId, primarySceneId })
+      )
+      const result = applyStagePlanToEquipmentItems({
+        existing: equipmentItems as Partial<OrderEquipmentItem>[],
+        plan,
+        catalog: equipmentCatalog,
+        roleMaps,
+        days: Math.max(1, orderDays),
+        offerBlockId,
+        sceneId,
+        sceneName,
+        primarySceneId,
+      })
+      if (result.blockingIssues.length > 0) {
+        const applyVerb = linked ? 'zaktualizować w zleceniu' : 'dodać do zlecenia'
+        setPlanActionError(
+          `Nie można ${applyVerb} — popraw mapowanie (zębatka przy rozpisce):\n` +
+            result.blockingIssues
+              .slice(0, 8)
+              .map((issue) => {
+                if (issue.kind === 'unmapped') return `• brak mapowania: ${issue.line.catalogKey}`
+                if (issue.kind === 'duplicate_equipment')
+                  return `• ten sam sprzęt dla: ${issue.catalogKeys.join(', ')}`
+                return `• mapowanie bez sprzętu: ${issue.line.catalogKey}`
+              })
+              .join('\n')
+        )
+        return
+      }
+      setPlanActionError(null)
+      handleEquipmentChange(result.items)
+      await persistStagePlanOnly(plan)
+    },
     [
       stageModal,
       equipmentItems,
       equipmentCatalog,
       orderDays,
       readStagePlanSetJson,
-      writeStagePlanSetJson,
-      offerBlocksRaw,
       handleEquipmentChange,
-      handleOfferBlocksChange,
-      setValue,
-      isEditing,
-      id,
-      getValues,
-      order?.name,
+      persistStagePlanOnly,
     ]
   )
 
@@ -1851,7 +1880,9 @@ export default function OrderFormPage() {
             .join(' · ') || undefined
         }
         initialPlan={stageModalInitialPlan}
+        orderLinesLinked={stageModalLinkedToOrder}
         onClose={() => setStageModal(null)}
+        onSavePlan={handleSaveStagePlan}
         onApply={handleApplyStagePlan}
       />
 

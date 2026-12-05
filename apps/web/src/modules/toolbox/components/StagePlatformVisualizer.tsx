@@ -43,7 +43,11 @@ import {
 export interface StagePlatformVisualizerProps {
   initialPlan?: StagePlan | null
   applyLabel?: string
+  /** Gdy scena ma już linie w zleceniu — CTA „Aktualizuj…”, nie „Dodaj…”. */
+  orderLinesLinked?: boolean
   onApply?: (plan: StagePlan) => void
+  /** Zapisuje sam plan (JSON / projekt), bez pozycji katalogu w zleceniu. */
+  onSavePlan?: (plan: StagePlan) => void | Promise<void>
   onPlanChange?: (plan: StagePlan) => void
   onDirtyChange?: (dirty: boolean) => void
 }
@@ -94,7 +98,9 @@ function DeckIcon({ w, h }: { w: number; h: number }) {
 export default function StagePlatformVisualizer({
   initialPlan = null,
   applyLabel,
+  orderLinesLinked = false,
   onApply,
+  onSavePlan,
   onPlanChange,
   onDirtyChange,
 }: StagePlatformVisualizerProps) {
@@ -113,6 +119,8 @@ export default function StagePlatformVisualizer({
   const [rightTab, setRightTab] = useState<'config' | 'bom'>('config')
   const [confirmClear, setConfirmClear] = useState(false)
   const [applyError, setApplyError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
+  const [saveBusy, setSaveBusy] = useState(false)
   const [bomPreview, setBomPreview] = useState<StageBomPreview | null>(null)
   const [dirty, setDirty] = useState(false)
   const baselineRef = useRef(JSON.stringify(initialPlan ?? null))
@@ -195,6 +203,26 @@ export default function StagePlatformVisualizer({
       !note.includes('Siatka')
   )
 
+  const markPlanSaved = useCallback(() => {
+    baselineRef.current = JSON.stringify(plan)
+    setDirty(false)
+    onDirtyChange?.(false)
+  }, [onDirtyChange, plan])
+
+  const handleSavePlanClick = useCallback(async () => {
+    if (!onSavePlan) return
+    setSaveError(null)
+    setSaveBusy(true)
+    try {
+      await onSavePlan(plan)
+      markPlanSaved()
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : 'Nie udało się zapisać planu.')
+    } finally {
+      setSaveBusy(false)
+    }
+  }, [markPlanSaved, onSavePlan, plan])
+
   const handleApplyClick = useCallback(async () => {
     if (!onApply) return
     setApplyError(null)
@@ -211,9 +239,10 @@ export default function StagePlatformVisualizer({
       catalog,
     })
     const blocking = stagePlanApplyBlockingIssues(issues)
+    const applyVerb = orderLinesLinked ? 'zaktualizować w zleceniu' : 'dodać do zlecenia'
     if (blocking.length > 0) {
       setApplyError(
-        `Nie można dodać do zlecenia — popraw mapowanie:\n` +
+        `Nie można ${applyVerb} — popraw mapowanie:\n` +
           blocking
             .slice(0, 8)
             .map((issue) => {
@@ -228,14 +257,15 @@ export default function StagePlatformVisualizer({
       return
     }
     onApply(plan)
-    baselineRef.current = JSON.stringify(plan)
-    setDirty(false)
-    onDirtyChange?.(false)
-  }, [catalog, onApply, onDirtyChange, plan, roleMaps])
+    markPlanSaved()
+  }, [catalog, markPlanSaved, onApply, orderLinesLinked, plan, roleMaps])
+
+  const applyVerbPrefix = orderLinesLinked ? 'Aktualizuj w zleceniu' : 'Dodaj do zlecenia'
 
   const applyButtonLabel = useMemo(() => {
     const lines = bomPreview?.lines ?? []
-    if (lines.length === 0) return applyLabel || 'Dodaj do zlecenia'
+    if (applyLabel) return applyLabel
+    if (lines.length === 0) return applyVerbPrefix
     const deckLine = lines.find(
       (line) =>
         line.catalogKey.startsWith('deck-') ||
@@ -243,18 +273,18 @@ export default function StagePlatformVisualizer({
     )
     if (deckLine && lines.length === 1) {
       const qty = formatMeters(deckLine.quantity)
-      return `Dodaj do zlecenia: ${qty} ${
+      return `${applyVerbPrefix}: ${qty} ${
         deckLine.unit === 'szt.' ? (Number(deckLine.quantity) === 1 ? 'podest' : 'podestów') : deckLine.unit
       }`
     }
     if (deckLine && lines.every((l) => l.catalogKey.startsWith('deck-') || l.sourceKeys.some((k) => k.startsWith('deck-')))) {
-      return `Dodaj do zlecenia: ${formatMeters(deckLine.quantity)} podestów`
+      return `${applyVerbPrefix}: ${formatMeters(deckLine.quantity)} podestów`
     }
     if (lines.length === 1) {
-      return `Dodaj do zlecenia: ${formatMeters(lines[0]!.quantity)} ${lines[0]!.unit}`
+      return `${applyVerbPrefix}: ${formatMeters(lines[0]!.quantity)} ${lines[0]!.unit}`
     }
-    return `Dodaj do zlecenia: ${lines.length} pozycji`
-  }, [applyLabel, bomPreview?.lines])
+    return `${applyVerbPrefix}: ${lines.length} pozycji`
+  }, [applyLabel, applyVerbPrefix, bomPreview?.lines])
 
   const unmappedWarn =
     bomPreview && bomPreview.unmappedOfferCount > 0
@@ -851,41 +881,50 @@ export default function StagePlatformVisualizer({
         </div>
 
         {/* Sticky apply bar */}
-        {onApply ? (
+        {onApply || onSavePlan ? (
           <div className="shrink-0 space-y-2 border-t border-border bg-surface px-3 py-3 shadow-[0_-8px_24px_rgba(0,0,0,0.25)]">
-            <div className="rounded border border-border bg-background/70 px-2.5 py-2 text-xs">
-              <div className="mb-1 font-medium text-foreground">Po zastosowaniu</div>
-              {(bomPreview?.lines.length ?? 0) === 0 ? (
-                <p className="text-muted-foreground">Brak pozycji do dodania — ustaw Mapowanie.</p>
-              ) : (
-                <ul className="space-y-0.5">
-                  {bomPreview!.lines.map((line) => (
-                    <li key={line.catalogKey} className="flex justify-between gap-2">
-                      <span className="min-w-0 truncate">{line.equipment.name}</span>
-                      <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
-                        {formatMeters(line.quantity)} {line.unit}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-              {(bomPreview?.skippedCount ?? 0) > 0 ? (
-                <p className="mt-1.5 text-[11px] text-muted-foreground">
-                  Pominięte: {bomPreview!.skippedCount} pozycji (tylko plan)
-                </p>
-              ) : null}
-              {unmappedWarn ? (
-                <p className="mt-1 text-[11px] text-warning">{unmappedWarn}</p>
-              ) : null}
-            </div>
+            {onApply ? (
+              <div className="rounded border border-border bg-background/70 px-2.5 py-2 text-xs">
+                <div className="mb-1 font-medium text-foreground">
+                  {orderLinesLinked ? 'Po aktualizacji w zleceniu' : 'Po zastosowaniu'}
+                </div>
+                {(bomPreview?.lines.length ?? 0) === 0 ? (
+                  <p className="text-muted-foreground">Brak pozycji do dodania — ustaw Mapowanie.</p>
+                ) : (
+                  <ul className="space-y-0.5">
+                    {bomPreview!.lines.map((line) => (
+                      <li key={line.catalogKey} className="flex justify-between gap-2">
+                        <span className="min-w-0 truncate">{line.equipment.name}</span>
+                        <span className="shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">
+                          {formatMeters(line.quantity)} {line.unit}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {(bomPreview?.skippedCount ?? 0) > 0 ? (
+                  <p className="mt-1.5 text-[11px] text-muted-foreground">
+                    Tylko plan: {bomPreview!.skippedCount} pozycji (nie trafią do oferty)
+                  </p>
+                ) : null}
+                {unmappedWarn ? (
+                  <p className="mt-1 text-[11px] text-warning">{unmappedWarn}</p>
+                ) : null}
+              </div>
+            ) : null}
 
+            {saveError ? (
+              <p className="whitespace-pre-wrap rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[11px] text-red-300">
+                {saveError}
+              </p>
+            ) : null}
             {applyError ? (
               <p className="whitespace-pre-wrap rounded border border-red-500/40 bg-red-500/10 px-2 py-1.5 text-[11px] text-red-300">
                 {applyError}
               </p>
             ) : null}
 
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <span
                 className={`text-[11px] ${
                   dirty ? 'text-warning' : 'text-muted-foreground'
@@ -893,14 +932,34 @@ export default function StagePlatformVisualizer({
               >
                 {dirty ? 'Niezapisane zmiany' : 'Zapisano'}
               </span>
-              <button
-                type="button"
-                disabled={plan.counts.decksTotal === 0}
-                onClick={() => void handleApplyClick()}
-                className="ml-auto rounded border-2 border-primary px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"
-              >
-                {applyButtonLabel}
-              </button>
+              <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                {onSavePlan ? (
+                  <button
+                    type="button"
+                    disabled={plan.counts.decksTotal === 0 || saveBusy || !dirty}
+                    onClick={() => void handleSavePlanClick()}
+                    title="Zapisuje układ sceny w zleceniu bez zmiany pozycji oferty"
+                    className="rounded border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-background disabled:opacity-50"
+                  >
+                    {saveBusy ? 'Zapisywanie…' : 'Zapisz plan'}
+                  </button>
+                ) : null}
+                {onApply ? (
+                  <button
+                    type="button"
+                    disabled={plan.counts.decksTotal === 0}
+                    onClick={() => void handleApplyClick()}
+                    title={
+                      orderLinesLinked
+                        ? 'Podmienia linie tej sceny w wykazie sprzętu (bez duplikatów)'
+                        : 'Dodaje pozycje katalogu wynikające z planu do zlecenia'
+                    }
+                    className="rounded border-2 border-primary px-3 py-2 text-xs font-semibold text-primary hover:bg-primary/10 disabled:opacity-50"
+                  >
+                    {applyButtonLabel}
+                  </button>
+                ) : null}
+              </div>
             </div>
           </div>
         ) : null}
